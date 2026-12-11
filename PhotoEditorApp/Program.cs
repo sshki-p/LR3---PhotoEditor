@@ -7,6 +7,8 @@ using SkiaSharp;
 
 internal static class Program
 {
+    private static readonly string PhotoDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Photos"));
+
     private static void Main(string[] args)
     {
         ProjectState state = new ProjectState();
@@ -23,7 +25,6 @@ internal static class Program
                 continue;
             }
 
-            // Ошибки ввода, обработки изображения и файлов не завершают работу меню.
             try
             {
                 switch (choice)
@@ -60,10 +61,12 @@ internal static class Program
                     {
                         Photo selected = RequireSelectedPhoto(state);
                         using SKBitmap bitmap = LoadBitmap(selected);
-                        int x = ReadInt("Введите координату X: ");
-                        int y = ReadInt("Введите координату Y: ");
-                        int width = ReadInt("Введите ширину области: ");
-                        int height = ReadInt("Введите высоту области: ");
+                        PrintCoordinateInfo(bitmap);
+                        int x = ReadIntInRange("Введите координату X начала обрезки: ", 0, bitmap.Width - 1);
+                        int y = ReadIntInRange("Введите координату Y начала обрезки: ", 0, bitmap.Height - 1);
+                        Console.WriteLine($"От точки ({x}, {y}) можно обрезать максимум {bitmap.Width - x} x {bitmap.Height - y} пикселей.");
+                        int width = ReadIntInRange("Введите ширину области: ", 1, bitmap.Width - x);
+                        int height = ReadIntInRange("Введите высоту области: ", 1, bitmap.Height - y);
                         using SKBitmap cropped = PhotoEditor.Crop(bitmap, x, y, width, height);
                         SaveEditedPhoto(selected, cropped);
                         Console.WriteLine("Фотография обрезана и сохранена.");
@@ -83,8 +86,9 @@ internal static class Program
                     {
                         Photo selected = RequireSelectedPhoto(state);
                         using SKBitmap bitmap = LoadBitmap(selected);
-                        int x = ReadInt("Введите координату X пикселя: ");
-                        int y = ReadInt("Введите координату Y пикселя: ");
+                        PrintCoordinateInfo(bitmap);
+                        int x = ReadIntInRange("Введите координату X пикселя: ", 0, bitmap.Width - 1);
+                        int y = ReadIntInRange("Введите координату Y пикселя: ", 0, bitmap.Height - 1);
                         SKColor color = ReadColor();
                         PhotoEditor.ChangePixel(bitmap, x, y, color);
                         SaveEditedPhoto(selected, bitmap);
@@ -96,8 +100,9 @@ internal static class Program
                         Photo selected = RequireSelectedPhoto(state);
                         using SKBitmap bitmap = LoadBitmap(selected);
                         string text = ReadRequiredLine("Введите текст надписи: ");
-                        float x = ReadFloat("Введите координату X текста: ");
-                        float y = ReadFloat("Введите координату Y текста: ");
+                        PrintCoordinateInfo(bitmap);
+                        float x = ReadFloatInRange("Введите координату X текста: ", bitmap.Width);
+                        float y = ReadFloatInRange("Введите координату Y текста: ", bitmap.Height);
                         float size = ReadFloat("Введите размер шрифта: ");
                         SKColor color = ReadColor();
                         PhotoEditor.AddText(bitmap, text, x, y, size, color);
@@ -162,12 +167,10 @@ internal static class Program
                     case 10: // Сохранить копию выбранного изображения
                     {
                         Photo selected = RequireSelectedPhoto(state);
-                        string output = ReadPath("Куда сохранить PNG (полный путь с .png): ");
-                        if (!string.Equals(Path.GetExtension(output), ".png", StringComparison.OrdinalIgnoreCase))
-                            throw new ArgumentException("Файл нужно сохранить с расширением .png.");
                         using SKBitmap bitmap = LoadBitmap(selected);
+                        string output = CreateEditedPath("saved");
                         PhotoEditor.SaveImage(bitmap, output);
-                        Console.WriteLine($"Копия сохранена: {Path.GetFullPath(output)}");
+                        Console.WriteLine($"Копия сохранена: {output}");
                         break;
                     }
                     case 11: // Сохранить проект
@@ -224,7 +227,7 @@ internal static class Program
 
     private static void PrintMenu()
     {
-        Console.WriteLine("\nФОТОРЕДАКТОР — ВАРИАНТ №1");
+        Console.WriteLine("\n========== ФОТОРЕДАКТОР — ВАРИАНТ №1 ==========");
         Console.WriteLine("1. Загрузить фотографию");
         Console.WriteLine("2. Показать список фотографий");
         Console.WriteLine("3. Выбрать и посмотреть фотографию");
@@ -288,11 +291,49 @@ internal static class Program
         photo.Height = bitmap.Height;
     }
 
-    private static string CreateEditedPath()
+    private static string CreateEditedPath(string prefix = "edit")
     {
-        string directory = Path.Combine(AppContext.BaseDirectory, "Edited");
-        Directory.CreateDirectory(directory);
-        return Path.Combine(directory, $"edit_{Guid.NewGuid():N}.png");
+        Directory.CreateDirectory(PhotoDirectory);
+        return Path.Combine(PhotoDirectory, $"{prefix}_{Guid.NewGuid():N}.png");
+    }
+
+    private static void PrintCoordinateInfo(SKBitmap bitmap)
+    {
+        Console.WriteLine($"Размер изображения: {bitmap.Width} x {bitmap.Height} пикселей.");
+        Console.WriteLine($"Допустимые координаты: X от 0 до {bitmap.Width - 1}; Y от 0 до {bitmap.Height - 1}.");
+        Console.WriteLine("Начало координат (0, 0) находится в левом верхнем углу.");
+    }
+
+    private static int ReadIntInRange(string prompt, int min, int max)
+    {
+        while (true)
+        {
+            Console.Write(prompt);
+            string? input = Console.ReadLine();
+            if (input is null)
+                throw new EndOfStreamException("Ввод завершён.");
+            if (int.TryParse(input, out int number) && number >= min && number <= max)
+                return number;
+            Console.WriteLine($"Недопустимое значение. Введите целое число от {min} до {max}.");
+        }
+    }
+
+    private static float ReadFloatInRange(string prompt, int maxExclusive)
+    {
+        while (true)
+        {
+            Console.Write(prompt);
+            string? input = Console.ReadLine();
+            if (input is null)
+                throw new EndOfStreamException("Ввод завершён.");
+
+            string numberText = input.Trim().Replace(',', '.');
+            if (float.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) &&
+                float.IsFinite(value) && value >= 0 && value < maxExclusive)
+                return value;
+
+            Console.WriteLine($"Недопустимая координата. Введите число от 0 до {maxExclusive} (не включая {maxExclusive}).");
+        }
     }
 
     private static string ReadPath(string prompt)
